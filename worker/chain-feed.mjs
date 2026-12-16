@@ -217,6 +217,59 @@ export function extractPrices(text) {
   return CATEGORIES.filter((c) => found.has(c.key)).map((c) => found.get(c.key));
 }
 
+// ── Chain-wide discount promotions ──────────────────────────────────────────
+// The third kind of priced post, after the price list and the single-item
+// showcase. 16 Dec 2026, the post that exposed it:
+//
+//     Акція «Щасливі півгодини» тривають. Це чудова нагода забрати вподобані
+//     речі зі знижкою від 10% до 30% 🛍
+//     ⏰ Час дії та розмір знижок залежать від магазину. …
+//
+// It names no category and no hryvnia amount, so it is not a price list and no
+// anchor could or should be cut for it — yet it "states a price" as far as
+// looksPriced can tell, so it raised the drift alarm and asked for exactly that.
+// It is also worth showing: a promotion running at the chain today is something
+// a shopper wants to know, and the app had no way to say it.
+//
+// So it is read as its own fact, { minPct, maxPct }, stored and rendered apart
+// from the prices. It never becomes a price line and never touches CATEGORIES.
+//
+// Kept as narrow as the showcase guard, for the same reason: every post this
+// recognises is a post the drift alarm stops seeing. All four must hold —
+//
+//   · a discount noun (акція, знижка, розпродаж): a bare "20%" is not a promotion
+//   · a percentage *range*, "від 10% до 30%" / "10–30%". The range is what marks
+//     it as a promotion rather than a price: nobody prices a rack at "10 to 30
+//     percent". A single "-50%" is deliberately left out — "-50% на жовтий
+//     цінник" is a price list with a category we have no anchor for, which is
+//     precisely what the alarm exists to report
+//   · no hryvnia amount anywhere: a post that quotes ₴ is a price list or a
+//     showcase, and those have their own paths
+//   · no category price: a post extractPrices can read is a price post
+const RE_DISCOUNT_WORD = new RegExp(foldI('(?<!\\p{L})(?:акцi\\p{L}*|знижк\\p{L}*|розпродаж\\p{L}*)'), 'u');
+const RE_PCT_RANGE = new RegExp(
+  foldI('(?<![\\d.,])(\\d{1,2})\\s*%?\\s*(?:-|до(?!\\p{L}))\\s*(\\d{1,2})\\s*%'), 'u'
+);
+const RE_ANY_UAH = /\d\s*(?:грн|₴|uah)(?!\p{L})/u;
+
+/**
+ * The discount range of a chain-wide promotion, or null when the post is not
+ * one. See the note above for why the test is this narrow.
+ * → { minPct:number, maxPct:number } | null
+ */
+export function extractPromo(text) {
+  const whole = normalize(text);
+  if (!RE_DISCOUNT_WORD.test(whole) || RE_ANY_UAH.test(whole)) return null;
+  const m = whole.match(RE_PCT_RANGE);
+  if (!m) return null;
+  const lo = Number(m[1]);
+  const hi = Number(m[2]);
+  // Same bounds as a price line, and a range has to actually be one.
+  if (!(lo >= MIN_PCT && hi <= MAX_PCT && lo < hi)) return null;
+  if (isItemShowcase(text) || extractPrices(text).length) return null;
+  return { minPct: lo, maxPct: hi };
+}
+
 // ── HTML → posts ────────────────────────────────────────────────────────────
 // The preview page is one <div data-post="channel/<id>"> per message, and both
 // the message text and its footer (carrying <time datetime>) fall between that
@@ -283,7 +336,8 @@ export function kyivDay(iso) {
 }
 
 /**
- * The whole pipeline: channel HTML + today's Kyiv date → today's prices.
+ * The whole pipeline: channel HTML + today's Kyiv date → today's prices, and
+ * today's chain-wide promotion if one was posted.
  *
  * Fails closed, deliberately and in every direction. Only a post made *today*
  * counts — never "the latest post", or one quiet weekend would leave Friday's
@@ -292,9 +346,16 @@ export function kyivDay(iso) {
  * is not a chain price at all, and is skipped before either test (see
  * isItemShowcase).
  *
- * → { ok:true, postId, day, lines, raw }
- * → { ok:false, drift:boolean, raw:string }   drift = today's post stated a price
- *                                             we failed to read (alarm-worthy)
+ * `promo` is independent of `ok`: a day can have prices, a promotion, both or
+ * neither, and they usually come from different posts. It obeys the same
+ * today-only rule. A promotion post is never drift — it was read, just not as
+ * a price (see extractPromo).
+ *
+ * → { ok:true, postId, day, lines, raw, promo }
+ * → { ok:false, drift:boolean, raw:string, promo }
+ *                                   drift = today's post stated a price we
+ *                                           failed to read (alarm-worthy)
+ *   promo = { postId, minPct, maxPct } | null
  */
 export function readChannelPrices(html, today) {
   // Showcase posts are dropped before either question is asked of them — they
@@ -306,12 +367,22 @@ export function readChannelPrices(html, today) {
   // today's prices is the one that counts. Falling through to an earlier post
   // covers the common evening sign-off that states no price at all.
   todays.sort((a, b) => b.postId - a.postId);
+  let promo = null;
+  const promoPosts = new Set();
+  for (const p of todays) {
+    const found = extractPromo(p.text);
+    if (!found) continue;
+    promoPosts.add(p.postId);
+    if (!promo) promo = { postId: p.postId, ...found }; // newest wins, as for prices
+  }
   for (const p of todays) {
     const lines = extractPrices(p.text);
-    if (lines.length) return { ok: true, postId: p.postId, day: today, lines, raw: p.text };
+    if (lines.length) return { ok: true, postId: p.postId, day: today, lines, raw: p.text, promo };
   }
-  const suspect = todays.find((p) => normalize(p.text).split(/\n+/).some(looksPriced));
-  return { ok: false, drift: !!suspect, raw: suspect ? suspect.text : '' };
+  const suspect = todays.find(
+    (p) => !promoPosts.has(p.postId) && normalize(p.text).split(/\n+/).some(looksPriced)
+  );
+  return { ok: false, drift: !!suspect, raw: suspect ? suspect.text : '', promo };
 }
 
 /** Canonical public link to a post, for the "source" line in the app. */

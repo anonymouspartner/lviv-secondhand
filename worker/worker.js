@@ -275,6 +275,11 @@ async function ensureSchema(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS chain_feed (chain TEXT PRIMARY KEY, post_id INTEGER, day TEXT, prices TEXT, raw TEXT, checked TEXT, alerted TEXT, updated TEXT NOT NULL DEFAULT (datetime('now')))"
   ).run();
+  // Today's chain-wide promotion, when the chain posts one ("знижки від 10% до
+  // 30%"). Kept apart from `prices` and dated on its own, because it comes from a
+  // different post and a day can have either without the other.
+  try { await env.DB.prepare('ALTER TABLE chain_feed ADD COLUMN promo TEXT').run(); } catch {}
+  try { await env.DB.prepare('ALTER TABLE chain_feed ADD COLUMN promo_day TEXT').run(); } catch {}
   _schemaReady = true;
 }
 
@@ -2065,6 +2070,13 @@ async function refreshChainFeed(env, ctx) {
 
   const today = kyivDateStr();
   const out = readChannelPrices(html, today);
+  // A promotion is stored whether or not there are prices today: the two are
+  // separate facts from separate posts. Only ever written, never cleared — the
+  // promo_day check at read time is what retires it, same as for prices.
+  if (out.promo) {
+    await env.DB.prepare('UPDATE chain_feed SET promo = ?, promo_day = ? WHERE chain = ?')
+      .bind(JSON.stringify(out.promo), today, CHAIN).run();
+  }
   if (out.ok) {
     await env.DB.prepare(
       'UPDATE chain_feed SET post_id = ?, day = ?, prices = ?, raw = ?, updated = datetime(\'now\') WHERE chain = ?'
@@ -2238,25 +2250,42 @@ export default {
           return json(out, 200, origin);
         } catch { return json({}, 200, origin); }
       }
-      // Today's prices as the chain itself published them this morning:
-      // { humana: { day, postId, url, lines:[{key, uah|pct}] } }. The app renders
-      // its own EN/UA labels from the keys and links back to the source post.
+      // Today's prices as the chain itself published them this morning, and
+      // today's chain-wide promotion if it posted one:
+      // { humana: { day, postId, url, lines:[{key, uah|pct}],
+      //             promo:{ minPct, maxPct, postId, url } } }
+      // Either half may be missing. The app renders its own EN/UA labels from
+      // the keys and numbers and links back to the source post.
       //
       // Read-time staleness check, not just write-time: if the poll above stops
       // working the box vanishes rather than freezing on an old number, which is
       // the failure that would actually mislead a shopper standing in the shop.
+      // Prices and promotion are each checked against today on their own date.
       if (url.pathname === '/chain-prices') {
         try {
           await ensureSchema(env);
+          const today = kyivDateStr();
           const row = await env.DB
-            .prepare('SELECT chain, post_id, day, prices FROM chain_feed WHERE chain = ? AND day = ?')
-            .bind(CHAIN, kyivDateStr()).first();
-          if (!row || !row.prices) return json({}, 200, origin);
-          const lines = JSON.parse(row.prices);
-          if (!Array.isArray(lines) || !lines.length) return json({}, 200, origin);
-          return json({
-            [row.chain]: { day: row.day, postId: row.post_id, url: postUrl(row.post_id), lines },
-          }, 200, origin);
+            .prepare('SELECT chain, post_id, day, prices, promo, promo_day FROM chain_feed WHERE chain = ?')
+            .bind(CHAIN).first();
+          if (!row) return json({}, 200, origin);
+          const entry = { day: today, lines: [] };
+          if (row.day === today && row.prices) {
+            const lines = JSON.parse(row.prices);
+            if (Array.isArray(lines) && lines.length) {
+              entry.postId = row.post_id;
+              entry.url = postUrl(row.post_id);
+              entry.lines = lines;
+            }
+          }
+          if (row.promo_day === today && row.promo) {
+            const p = JSON.parse(row.promo);
+            if (p && Number.isInteger(p.postId) && Number.isInteger(p.minPct) && Number.isInteger(p.maxPct)) {
+              entry.promo = { minPct: p.minPct, maxPct: p.maxPct, postId: p.postId, url: postUrl(p.postId) };
+            }
+          }
+          if (!entry.lines.length && !entry.promo) return json({}, 200, origin);
+          return json({ [row.chain]: entry }, 200, origin);
         } catch { return json({}, 200, origin); }
       }
       // Top contributors by points — the bot's /leaderboard command reads this.

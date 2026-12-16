@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
   extractPrices,
+  extractPromo,
   isItemShowcase,
   kyivDay,
   parseChannelHtml,
@@ -210,6 +211,70 @@ const DRESS = [
   check('a later showcase falls through to the price post', r.lines, [{ key: 'white', uah: 250 }]);
   check('and keeps the price post’s id', r.postId, 4005);
 }
+
+// ── Chain-wide discount promotions ──────────────────────────────────────────
+// 16 Dec 2026: the post that exposed this. A promotion — a discount range, no
+// category, no hryvnia — which raised the drift alarm and so asked for an anchor
+// that could not exist. It is read as a promotion instead: shown in the app as
+// its own fact, never as a price, and never as drift. Reproduced from the alarm
+// text as received.
+const HAPPY = [
+  'Акція «Щасливі півгодини» тривають. Це чудова нагода забрати вподобані речі зі знижкою від 10% до 30% 🛍',
+  '⏰ Час дії та розмір знижок залежать від магазину. Заглядайте в наші Telegram-канали, щоб знати точний графік і не пропустити найвигідніше!',
+  'Полиці оновлюються щодня — на вас чекають свіжі надходження та несподівані знахідки для нового настрою й гардероба 💛',
+  'Ловіть натхнення, приміряйте новинки, збирайте сміливі образи та встигніть забрати найкраще 😉',
+  'Побачимося в HUMANA! ✨',
+].join('\n');
+{
+  check('a promotion post reads as a discount range', extractPromo(HAPPY), { minPct: 10, maxPct: 30 });
+  check('and states no category price', extractPrices(HAPPY), []);
+  const r = readChannelPrices(block(5001, '2026-12-16T07:30:00+00:00', HAPPY), '2026-12-16');
+  check('a promotion alone publishes no price and raises no drift', [r.ok, r.drift], [false, false]);
+  check('and is returned with its own post id', r.promo, { postId: 5001, minPct: 10, maxPct: 30 });
+}
+{
+  // The usual day: a morning price list, then the promotion. Each keeps its own
+  // post — the promotion must not blank the prices, nor borrow their id.
+  const html =
+    block(5002, '2026-12-16T06:40:00+00:00', 'Білий цінник — 250 грн') +
+    block(5003, '2026-12-16T07:30:00+00:00', HAPPY);
+  const r = readChannelPrices(html, '2026-12-16');
+  check('a later promotion falls through to the price post', [r.lines, r.postId], [[{ key: 'white', uah: 250 }], 5002]);
+  check('and both are published', r.promo, { postId: 5003, minPct: 10, maxPct: 30 });
+}
+{
+  // Same staleness rule as prices: yesterday's promotion is not today's.
+  const r = readChannelPrices(block(5001, '2026-12-16T07:30:00+00:00', HAPPY), '2026-12-17');
+  check('a promotion from yesterday yields nothing', [r.promo, r.drift], [null, false]);
+}
+{
+  // Recognising promotions must not swallow a real wording change posted the
+  // same day: the unread price post still alarms.
+  const html =
+    block(5004, '2026-12-16T06:40:00+00:00', 'Сьогодні кожна річ по 180 грн!') +
+    block(5005, '2026-12-16T07:30:00+00:00', HAPPY);
+  const r = readChannelPrices(html, '2026-12-16');
+  check('an unread price post still alarms beside a promotion', [r.ok, r.drift, r.promo && r.promo.postId], [false, true, 5005]);
+  check('and the alarm quotes the price post, not the promotion', r.raw, 'Сьогодні кожна річ по 180 грн!');
+}
+// Range shapes, and everything that must stay out. The guard is narrow on
+// purpose: each post it accepts is one the drift alarm no longer sees.
+check('range with a dash', extractPromo('Акція! Знижки 10–30% у всіх магазинах'), { minPct: 10, maxPct: 30 });
+check('range with one % sign', extractPromo('Розпродаж: знижки від 20 до 50%'), { minPct: 20, maxPct: 50 });
+check('a single discount is not a promotion', extractPromo('Акція! Знижка -50% на жовтий цінник'), null);
+check('so a price list in a new category still alarms',
+  readChannelPrices(block(5006, '2026-12-16T07:00:00+00:00', 'Акція! Знижка -50% на жовтий цінник'), '2026-12-16').drift, true);
+check('a range with no discount word is not a promotion', extractPromo('Вовна 10-30% у складі'), null);
+check('a post quoting hryvnias is not a promotion', extractPromo('Акція: знижки від 10% до 30%, все по 35 грн'), null);
+{
+  const sale = 'Знижки від 30% до 50% сьогодні:\n«Ексклюзив» — –50%';
+  check('a category sale is a price post, not a promotion',
+    [extractPromo(sale), extractPrices(sale)], [null, [{ key: 'exclusive', pct: 50 }]]);
+}
+check('an implausible range is rejected', extractPromo('Акція: знижки від 1% до 99%'), null);
+check('an inverted range is rejected', extractPromo('Акція: знижки 50-30%'), null);
+check('prose with no percentage is not a promotion', extractPromo('Акція триває! Заходьте 💛'), null);
+check('undefined input does not throw', extractPromo(undefined), null);
 
 // Marker shapes seen in the channel, and prose that must not read as one.
 check('size in Cyrillic ("розмір М")', isItemShowcase('📍Любінська, 100, светр, розмір М, 400 грн'), true);
