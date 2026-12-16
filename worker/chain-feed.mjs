@@ -73,6 +73,11 @@ function normalize(s) {
 const RE_UAH = /(\d{1,4})\s*(?:грн|₴|uah)(?!\p{L})/u;
 const RE_PCT = /(\d{1,3})\s*%/;
 const RE_PRICED = /\d\s*(?:грн|₴|%)/;
+// "від 10% до 30%", "10–30%": a span of discounts, not one. Matched on normalised
+// text, so every dash is already "-" and і is already folded.
+const RE_PCT_RANGE = new RegExp(
+  foldI('(?<![\\d.,])(\\d{1,2})\\s*%?\\s*(?:-|до(?!\\p{L}))\\s*(\\d{1,2})\\s*%'), 'u'
+);
 
 // A value on one line. Preferring the hryvnia amount when a line carries both is
 // arbitrary but has to be decided somewhere: an absolute price is the more useful
@@ -84,6 +89,11 @@ function valueOf(line) {
     const n = Number(uah[1]);
     return n >= MIN_UAH && n <= MAX_UAH ? { uah: n } : null;
   }
+  // A range is not a value. "знижки від 10% до 30%" used to read as −10% — the
+  // low end, published as the price of whatever category sat on or under the
+  // line. It states a price we cannot reduce to one number, so it yields none
+  // (and, being priced, ends any header in force); extractPromo reads it.
+  if (RE_PCT_RANGE.test(line)) return null;
   const pct = line.match(RE_PCT);
   if (pct) {
     const n = Number(pct[1]);
@@ -247,9 +257,6 @@ export function extractPrices(text) {
 //     showcase, and those have their own paths
 //   · no category price: a post extractPrices can read is a price post
 const RE_DISCOUNT_WORD = new RegExp(foldI('(?<!\\p{L})(?:акцi\\p{L}*|знижк\\p{L}*|розпродаж\\p{L}*)'), 'u');
-const RE_PCT_RANGE = new RegExp(
-  foldI('(?<![\\d.,])(\\d{1,2})\\s*%?\\s*(?:-|до(?!\\p{L}))\\s*(\\d{1,2})\\s*%'), 'u'
-);
 const RE_ANY_UAH = /\d\s*(?:грн|₴|uah)(?!\p{L})/u;
 
 /**

@@ -271,6 +271,14 @@ check('a post quoting hryvnias is not a promotion', extractPromo('Акція: з
   check('a category sale is a price post, not a promotion',
     [extractPromo(sale), extractPrices(sale)], [null, [{ key: 'exclusive', pct: 50 }]]);
 }
+// A range must never be published as its low end. Found reviewing this change:
+// both of these used to yield a category at −10% / −30%.
+check('a range above a category list is not that category’s price',
+  [extractPrices('Знижки від 10% до 30%\nвзуття, текстиль, одяг'), extractPromo('Знижки від 10% до 30%\nвзуття, текстиль, одяг')],
+  [[], { minPct: 10, maxPct: 30 }]);
+check('a range on a category line is not its price either',
+  extractPrices('Ексклюзив — знижки від 30% до 50%'), []);
+check('a single discount on a category line still is', extractPrices('Ексклюзив — знижка -50%'), [{ key: 'exclusive', pct: 50 }]);
 check('an implausible range is rejected', extractPromo('Акція: знижки від 1% до 99%'), null);
 check('an inverted range is rejected', extractPromo('Акція: знижки 50-30%'), null);
 check('prose with no percentage is not a promotion', extractPromo('Акція триває! Заходьте 💛'), null);
