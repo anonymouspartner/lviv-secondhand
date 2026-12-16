@@ -92,8 +92,13 @@ This is a cache of one day's fact, not a history.
     "url": "https://t.me/humanalviv/2002",
     "lines": [ {"key":"white","uah":250},
                {"key":"shoesTextile","uah":250},
-               {"key":"exclusive","pct":50} ] } }
+               {"key":"exclusive","pct":50} ],
+    "promo": { "minPct": 10, "maxPct": 30, "postId": 2412,
+               "url": "https://t.me/humanalviv/2412" } } }
 ```
+
+`promo` is present only on a day the chain posted a promotion (§6), and can
+arrive with an empty `lines` on a day with a promotion and no price list.
 
 **Rendering.** `loadChainPrices()` in `index.html` merges it on load, the same
 fire-and-forget contract as `loadRemotePromos()`. A card appears at the top of
@@ -114,6 +119,7 @@ guesses.
 | The row is re-checked against today's date **at read time**, not just at write | `GET /chain-prices` |
 | The app checks the day **again** in the browser, in Kyiv time | `chainPricesFor()` |
 | A post showing **one item at one branch** is skipped whole — no price, no alarm | `isItemShowcase` |
+| A **promotion** is shown only as a discount range, on the day it was posted | `extractPromo`, `chainPromoFor()` |
 
 Consequence: if the poll silently stops working, the price box disappears within
 a day. It cannot freeze on an old number.
@@ -149,14 +155,52 @@ visible in the post: a street address, a brand, a size, one garment.
 If a showcase post in a new shape does alarm, the fix is a marker in
 `ITEM_MARKERS`, not an anchor in `CATEGORIES`.
 
-## 6. Opting a store out
+## 6. Promotions
+
+The channel also posts chain-wide promotions that are neither a price list nor a
+single item (16 Dec 2026):
+
+```
+Акція «Щасливі півгодини» тривають. Це чудова нагода забрати вподобані речі зі
+знижкою від 10% до 30% 🛍
+⏰ Час дії та розмір знижок залежать від магазину. …
+```
+
+No category, no hryvnia amount — so no anchor fits it, and none should. It used
+to raise the drift alarm. `extractPromo` now reads it as its own fact,
+`{minPct, maxPct}`, and the app shows it as a second neutral card ("Promotion at
+HUMANA today · Discounts −10–30%") and a chip, each linking to the promotion's
+own post. It never becomes a price line.
+
+Only the range is shown. When the promotion runs and what it covers differ by
+branch and are not in the post, so the card says exactly that and links out. The
+promotion's name and wording are the channel's copy and are not reprinted (§2).
+
+**The test is narrow on purpose** — every post it accepts is one the alarm stops
+seeing. All of: a discount noun (`акція`, `знижка`, `розпродаж`); a percentage
+*range* (`від 10% до 30%`, `10–30%`) inside the 5–90% bounds; no hryvnia amount;
+no category price; not a showcase. A single discount is deliberately excluded:
+"−50% на жовтий цінник" is a price list in a category with no anchor, which is
+what the alarm is for.
+
+**Same rules as prices otherwise.** Today only, checked at write, at read and in
+the browser — a promotion that runs all week shows on the days the chain posts
+about it and not in between, which is the price of never showing a stale one.
+Stored in `chain_feed.promo` / `promo_day`, dated separately from the prices
+because it comes from a different post. `chainPrices: false` opts a store out of
+both. And it is editorial, like the prices: free, sourced, no paid styling.
+
+If a promotion in a new shape alarms, widen `extractPromo` and add the post to
+`scripts/check-chain-feed.mjs` — not `CATEGORIES`.
+
+## 7. Opting a store out
 
 A branch whose prices do not follow the chain post gets `"chainPrices": false`
 in `stores.json`. **HUMANA Vintage (h7)** is set this way: it is a different
 format, and whether the chain-wide prices apply there has not been confirmed in
 person. Remove the flag once it has.
 
-## 7. What this does *not* do
+## 8. What this does *not* do
 
 **The collection calendar is not scraped.** `restockDates` — each chain's
 published new-collection days — comes from the channel's *pinned* post, and those
@@ -169,7 +213,7 @@ They are therefore still copied in by hand once a year, and
 when any store has fewer than two future dates left, it messages the owner on
 Telegram. The current lists end **2026-11-30**.
 
-## 8. Other chains
+## 9. Other chains
 
 `CATEGORIES` and the payload are chain-shaped, not HUMANA-shaped, but the anchors
 and the `CHANNEL` constant are HUMANA's. Adding EconomClass or Світ means a
