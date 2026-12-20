@@ -39,10 +39,13 @@
 //
 // Security headers: every response for a city host also gets Referrer-Policy,
 // X-Frame-Options and Permissions-Policy, each only if www didn't already send
-// one (GitHub Pages sets none). HSTS is deliberately NOT set here — it lives in
+// one (GitHub Pages sets none). So do www and the apex (SITE_HOSTS) — they are
+// passed through to GitHub Pages unchanged otherwise. That only takes effect
+// once their DNS records are PROXIED (orange cloud); while they are DNS-only
+// the Worker never sees them. HSTS is deliberately NOT set here — it lives in
 // the Cloudflare dashboard (SSL/TLS → Edge Certificates) so it covers the whole
-// zone and can be tuned/rolled back without a deploy. Hosts that are passed
-// through are never touched.
+// zone and can be tuned/rolled back without a deploy. Any other host is passed
+// through untouched.
 //
 // Deployed by .github/workflows/deploy-city-router.yml. No secrets, no storage.
 // Tested by scripts/check-city-router.mjs.
@@ -52,12 +55,21 @@ const CITY_HOSTS = new Set([
   'kyiv', 'kharkiv', 'dnipro', 'odesa', 'zhytomyr',
   'ternopil', 'lutsk', 'rivne', 'chernivtsi', 'ivano-frankivsk',
 ].map((s) => `${s}.lvivsecondhand.com`));
+// The main site itself: passed straight through, plus the security headers.
+const SITE_HOSTS = new Set(['www.lvivsecondhand.com', 'lvivsecondhand.com']);
 
 export default {
   async fetch(request) {
     const url = new URL(request.url);
     const host = url.hostname.toLowerCase();
 
+    if (SITE_HOSTS.has(host)) {
+      // www/apex → their own origin (GitHub Pages), body and status untouched.
+      const res = await fetch(request);
+      const headers = new Headers(res.headers);
+      addSecurityHeaders(headers);
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+    }
     if (!CITY_HOSTS.has(host)) return fetch(request); // not ours: own DNS decides
 
     const read = request.method === 'GET' || request.method === 'HEAD';
@@ -141,7 +153,7 @@ function citySitemap(host, method) {
   return new Response(method === 'HEAD' ? null : xml, { headers });
 }
 
-// Set on city-host responses only; an upstream value always wins. No HSTS (see top).
+// Set on city-host and www/apex responses; an upstream value always wins. No HSTS (see top).
 const SECURITY_HEADERS = {
   'referrer-policy': 'strict-origin-when-cross-origin',
   'x-frame-options': 'SAMEORIGIN',
