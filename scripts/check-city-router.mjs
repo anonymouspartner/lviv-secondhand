@@ -230,9 +230,24 @@ for (const href of ['https://www.lvivsecondhand.com/store/c68/', 'https://www.lv
     for (const [k, v] of Object.entries(WANT)) check(res.headers.get(k) === v, `kyiv ${path}: ${k} is ${JSON.stringify(res.headers.get(k))}, want ${JSON.stringify(v)}`);
     check(!res.headers.has('strict-transport-security'), `kyiv ${path}: Worker must not set HSTS`);
   }
-  for (const href of ['https://sibling.lvivsecondhand.com/x', 'https://lvivsecondhand.com/', 'https://www.lvivsecondhand.com/']) {
+  for (const href of ['https://sibling.lvivsecondhand.com/x', 'https://tunnel.lvivsecondhand.com/']) {
     const { res } = await get(href);
     for (const k of Object.keys(WANT)) check(!res.headers.has(k), `${href}: pass-through host got ${k}`);
+  }
+  // www and the apex: same headers, but otherwise byte-for-byte www (no
+  // canonical/robots rewriting, no x-city-router, redirects kept as-is).
+  for (const href of ['https://www.lvivsecondhand.com/', 'https://www.lvivsecondhand.com/store/c68/', 'https://www.lvivsecondhand.com/stores.json', 'https://lvivsecondhand.com/']) {
+    const { res } = await get(href);
+    for (const [k, v] of Object.entries(WANT)) check(res.headers.get(k) === v, `${href}: ${k} is ${JSON.stringify(res.headers.get(k))}, want ${JSON.stringify(v)}`);
+    check(!res.headers.has('strict-transport-security'), `${href}: Worker must not set HSTS`);
+    check(!res.headers.has('x-city-router'), `${href}: treated as a city host`);
+  }
+  {
+    const file = readFileSync(join(ROOT, 'index.html'), 'utf8');
+    const { res, text } = await get('https://www.lvivsecondhand.com/');
+    check(res.status === 200 && text === file, 'www /: body changed by the Worker');
+    const redir = await get('https://www.lvivsecondhand.com/store');
+    check(redir.res.status === 301 && redir.res.headers.get('location') === 'https://www.lvivsecondhand.com/store/', `www /store: redirect changed (${redir.res.headers.get('location')})`);
   }
   const saved = globalThis.fetch;
   globalThis.fetch = async (input) => {
@@ -260,4 +275,4 @@ if (errors.length) {
   for (const e of errors) console.error(`✗ ${e}`);
   process.exit(1);
 }
-console.log(`City router OK — self-canonical city homepages, www canonical on every other page, per-host robots.txt and sitemap, security headers on city hosts only, ${pages.length} site pages with one canonical each.`);
+console.log(`City router OK — self-canonical city homepages, www canonical on every other page, per-host robots.txt and sitemap, security headers on city hosts and www/apex, ${pages.length} site pages with one canonical each.`);
