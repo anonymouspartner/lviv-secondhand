@@ -299,6 +299,7 @@ function storePage(s, todayIso, allStores, chainBySlug) {
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#17693a">
 <title>${esc(title)}</title>
@@ -468,6 +469,7 @@ function chainPage(chain, todayIso) {
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#17693a">
 <title>${esc(title)}</title>
@@ -572,6 +574,7 @@ function indexPage(stores, chains) {
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#17693a">
 <title>${esc(title)}</title>

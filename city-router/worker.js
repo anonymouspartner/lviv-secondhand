@@ -37,6 +37,13 @@
 // It also answers /robots.txt (www's rules, but this host's sitemap) and
 // /sitemap.xml (just this city's homepage — the only page a city host owns).
 //
+// Security headers: every response for a city host also gets Referrer-Policy,
+// X-Frame-Options and Permissions-Policy, each only if www didn't already send
+// one (GitHub Pages sets none). HSTS is deliberately NOT set here — it lives in
+// the Cloudflare dashboard (SSL/TLS → Edge Certificates) so it covers the whole
+// zone and can be tuned/rolled back without a deploy. Hosts that are passed
+// through are never touched.
+//
 // Deployed by .github/workflows/deploy-city-router.yml. No secrets, no storage.
 // Tested by scripts/check-city-router.mjs.
 
@@ -72,6 +79,7 @@ export default {
     const loc = headers.get('location');
     if (loc && loc.startsWith(ORIGIN)) headers.set('location', `https://${host}${loc.slice(ORIGIN.length)}`);
     headers.set('x-city-router', host.split('.')[0]);
+    addSecurityHeaders(headers);
 
     if (read && res.ok && url.pathname === '/robots.txt') {
       // www's rules verbatim (one source of truth), pointed at this host's sitemap.
@@ -128,9 +136,19 @@ function citySitemap(host, method) {
   </url>
 </urlset>
 `;
-  return new Response(method === 'HEAD' ? null : xml, {
-    headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-city-router': host.split('.')[0] },
-  });
+  const headers = new Headers({ 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-city-router': host.split('.')[0] });
+  addSecurityHeaders(headers);
+  return new Response(method === 'HEAD' ? null : xml, { headers });
+}
+
+// Set on city-host responses only; an upstream value always wins. No HSTS (see top).
+const SECURITY_HEADERS = {
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'SAMEORIGIN',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(self)',
+};
+function addSecurityHeaders(headers) {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
 }
 
 const escAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

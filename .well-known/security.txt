@@ -1,0 +1,4 @@
+Contact: mailto:security@lvivsecondhand.com
+Expires: 2027-12-19T23:59:59.000Z
+Preferred-Languages: uk, en
+Canonical: https://www.lvivsecondhand.com/.well-known/security.txt

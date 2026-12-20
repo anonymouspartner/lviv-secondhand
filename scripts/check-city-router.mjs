@@ -216,6 +216,36 @@ for (const href of ['https://www.lvivsecondhand.com/store/c68/', 'https://www.lv
     check(res.headers.get('x-passthrough') === '1' && t === `passthrough:${href}`, `${href}: not passed through untouched`);
   }
 }
+// Security headers: on every city-host response (proxied HTML, non-HTML,
+// redirects, robots.txt, sitemap), never on a pass-through host, never HSTS
+// (that is set at the Cloudflare edge), and an upstream value is kept.
+{
+  const WANT = {
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'x-frame-options': 'SAMEORIGIN',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(self)',
+  };
+  for (const path of ['/', '/store/c68/', '/stores.json', '/store', '/robots.txt', '/sitemap.xml']) {
+    const { res } = await get(`https://kyiv.lvivsecondhand.com${path}`);
+    for (const [k, v] of Object.entries(WANT)) check(res.headers.get(k) === v, `kyiv ${path}: ${k} is ${JSON.stringify(res.headers.get(k))}, want ${JSON.stringify(v)}`);
+    check(!res.headers.has('strict-transport-security'), `kyiv ${path}: Worker must not set HSTS`);
+  }
+  for (const href of ['https://sibling.lvivsecondhand.com/x', 'https://lvivsecondhand.com/', 'https://www.lvivsecondhand.com/']) {
+    const { res } = await get(href);
+    for (const k of Object.keys(WANT)) check(!res.headers.has(k), `${href}: pass-through host got ${k}`);
+  }
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const r = await saved(input);
+    const h = new Headers(r.headers);
+    h.set('x-frame-options', 'DENY');
+    return new Response(r.body, { status: r.status, headers: h });
+  };
+  const { res } = await get('https://kyiv.lvivsecondhand.com/offer.html');
+  check(res.headers.get('x-frame-options') === 'DENY', `kyiv: upstream X-Frame-Options overwritten (${res.headers.get('x-frame-options')})`);
+  check(res.headers.get('referrer-policy') === WANT['referrer-policy'], 'kyiv: missing header not added alongside an upstream one');
+  globalThis.fetch = saved;
+}
 globalThis.fetch = realFetch;
 
 // Every site page has exactly one static canonical, outside any <script>.
@@ -230,4 +260,4 @@ if (errors.length) {
   for (const e of errors) console.error(`✗ ${e}`);
   process.exit(1);
 }
-console.log(`City router OK — self-canonical city homepages, www canonical on every other page, per-host robots.txt and sitemap, ${pages.length} site pages with one canonical each.`);
+console.log(`City router OK — self-canonical city homepages, www canonical on every other page, per-host robots.txt and sitemap, security headers on city hosts only, ${pages.length} site pages with one canonical each.`);

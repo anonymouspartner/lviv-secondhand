@@ -15,6 +15,9 @@
      the page can never drop to "not secure" mixed content. Must sit before any
      resource is referenced. -->
 <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
+<!-- Send only the origin (not full paths/queries) to other sites; same as the
+     city-router header, but also covers www (GitHub Pages sets no headers). -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="copyright" content="© 2026 Lviv Second Hand. All rights reserved. Proprietary — see LICENSE.">
 <meta name="author" content="Lviv Second Hand">
