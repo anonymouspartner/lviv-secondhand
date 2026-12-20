@@ -39,13 +39,25 @@
 //
 // Security headers: every response for a city host also gets Referrer-Policy,
 // X-Frame-Options and Permissions-Policy, each only if www didn't already send
-// one (GitHub Pages sets none). So do www and the apex (SITE_HOSTS) — they are
-// passed through to GitHub Pages unchanged otherwise. That only takes effect
-// once their DNS records are PROXIED (orange cloud); while they are DNS-only
-// the Worker never sees them. HSTS is deliberately NOT set here — it lives in
-// the Cloudflare dashboard (SSL/TLS → Edge Certificates) so it covers the whole
+// one (GitHub Pages sets none). So does the apex, whose only job is GitHub
+// Pages' 301 to www. HSTS is deliberately NOT set here — it lives in the
+// Cloudflare dashboard (SSL/TLS → Edge Certificates) so it covers the whole
 // zone and can be tuned/rolled back without a deploy. Any other host is passed
 // through untouched.
+//
+// www does NOT run this Worker. Its DNS record is proxied, but a dashboard-only
+// route `www.lvivsecondhand.com/*` with Workers disabled outranks the wildcard
+// route (Cloudflare picks the most specific pattern). That keeps every www
+// visit off the Workers free-plan daily request limit. www's three security
+// headers come from a Cloudflare Transform Rule instead (Rules → Transform
+// Rules → Modify Response Header, hostname = www). Do NOT delete that
+// dashboard route: all www traffic would start counting against the Worker
+// limit, and the city hosts would stop when it runs out. The www entry in
+// SITE_HOSTS is only a harmless fallback for that case.
+//
+// The zone's SSL/TLS mode is pinned to Full (not Automatic, not Full strict):
+// GitHub Pages can't renew its certificate reliably behind the proxy, and
+// strict mode would turn a lapsed origin certificate into 526 errors.
 //
 // Deployed by .github/workflows/deploy-city-router.yml. No secrets, no storage.
 // Tested by scripts/check-city-router.mjs.
@@ -56,6 +68,7 @@ const CITY_HOSTS = new Set([
   'ternopil', 'lutsk', 'rivne', 'chernivtsi', 'ivano-frankivsk',
 ].map((s) => `${s}.lvivsecondhand.com`));
 // The main site itself: passed straight through, plus the security headers.
+// In practice only the apex reaches this (www is excluded by a dashboard route; see top).
 const SITE_HOSTS = new Set(['www.lvivsecondhand.com', 'lvivsecondhand.com']);
 
 export default {
