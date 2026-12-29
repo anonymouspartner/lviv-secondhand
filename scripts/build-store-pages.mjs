@@ -166,6 +166,12 @@ function hoursSchema(rows) {
     }));
 }
 
+// "2026" or, once the next year's dates are appended, "2026–2027".
+function calendarYears(dates) {
+  const first = dates[0].slice(0, 4);
+  const last = dates[dates.length - 1].slice(0, 4);
+  return first === last ? first : `${first}–${last}`;
+}
 // Latest published date not in the future, from a chain's own calendar.
 function lastPublished(s, todayIso) {
   if (!Array.isArray(s.restockDates)) return null;
@@ -367,7 +373,7 @@ ${hoursTable}
     </tbody>
   </table>
 ${Array.isArray(s.restockDates) && s.restockDates.length ? `
-  <h2>Календар завезень ${esc(s.restockDates[0].slice(0, 4))}</h2>
+  <h2>Календар завезень ${esc(calendarYears(s.restockDates))}</h2>
   <p class="dim" style="font-size:14px;margin:-4px 0 10px;">Офіційний графік нових колекцій мережі.</p>
   <table>
     <tbody>
