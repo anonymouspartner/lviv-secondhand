@@ -45,6 +45,6 @@ console.log(
   `⚠️ Published collection calendars are running out (${short.length} store(s)).\n` +
   short.map((s) => `· ${s.name} (${s.id}) — ${s.left} date(s) left, list ends ${s.last}`).join('\n') +
   `\n\nCopy the next dates off the pinned calendar in https://t.me/humanalviv ` +
-  `into restockDates in stores.json. Until then these stores fall back to an ` +
+  `into restockDates in stores.json, and its closed days into closedDates. Until then these stores fall back to an ` +
   `extrapolated cycle, which drifts across an irregular gap.`
 );

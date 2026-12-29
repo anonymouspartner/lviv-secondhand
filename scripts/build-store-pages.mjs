@@ -166,6 +166,10 @@ function hoursSchema(rows) {
     }));
 }
 
+// Published one-off closures that have not passed yet.
+function upcomingClosures(s, todayIso) {
+  return Array.isArray(s.closedDates) ? s.closedDates.filter((d) => d >= todayIso) : [];
+}
 // "2026" or, once the next year's dates are appended, "2026–2027".
 function calendarYears(dates) {
   const first = dates[0].slice(0, 4);
@@ -239,6 +243,7 @@ const pageBeacon = (key) => `<script>
 
 function storePage(s, todayIso, allStores, chainBySlug) {
   const { rows } = parseHours(s.hours);
+  const closures = upcomingClosures(s, todayIso);
   const nearby = nearbyStores(s, allStores);
   const chain = s.brand && s.brand !== 'Independent'
     ? chainBySlug.get(slugify(s.brand))
@@ -281,6 +286,12 @@ function storePage(s, todayIso, allStores, chainBySlug) {
     } : {}),
     geo: { '@type': 'GeoCoordinates', latitude: s.lat, longitude: s.lng },
     ...(hoursSchema(rows).length ? { openingHoursSpecification: hoursSchema(rows) } : {}),
+    // opens === closes === 00:00 is how schema.org markup states "closed all day".
+    ...(closures.length ? {
+      specialOpeningHoursSpecification: closures.map((d) => ({
+        '@type': 'OpeningHoursSpecification', validFrom: d, validThrough: d, opens: '00:00', closes: '00:00',
+      })),
+    } : {}),
     isPartOf: { '@type': 'WebSite', '@id': `${ORIGIN}/#website` },
   };
 
@@ -372,7 +383,8 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-si
 ${hoursTable}
     </tbody>
   </table>
-${Array.isArray(s.restockDates) && s.restockDates.length ? `
+${closures.length ? `  <p class="dim" style="font-size:14px;margin:8px 0 0;">Магазин не працює: ${closures.map(esc).join(', ')}.</p>
+` : ''}${Array.isArray(s.restockDates) && s.restockDates.length ? `
   <h2>Календар завезень ${esc(calendarYears(s.restockDates))}</h2>
   <p class="dim" style="font-size:14px;margin:-4px 0 10px;">Офіційний графік нових колекцій мережі.</p>
   <table>
