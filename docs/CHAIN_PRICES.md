@@ -211,7 +211,11 @@ need OCR on a JPEG, which is a different and far less reliable project.
 They are therefore still copied in by hand once a year, and
 `.github/workflows/calendar-expiry.yml` runs monthly to say when that is due:
 when any store has fewer than two future dates left, it messages the owner on
-Telegram. The current lists end **2026-11-30**.
+Telegram. The current lists end **2027-12-06**.
+
+The same image marks the days every shop is closed. Those go into `closedDates`
+on **all** the chain's stores, including the ones with no `restockDates`; they
+override the weekly hours in the app and on the store pages.
 
 ## 9. Other chains
 
