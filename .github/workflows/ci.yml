@@ -145,6 +145,11 @@ jobs:
       - name: Check workflow files parse
         run: node scripts/check-workflows.mjs
 
+      # A dropped connection must not cost the channel a post, and a retry must
+      # never post twice.
+      - name: Check the Telegram poster retries safely
+        run: node scripts/check-tg-retry.mjs
+
       # LiqPay's merchant review reads the site as served: seller details,
       # prices, contacts and refund terms must be in static HTML, the same on
       # every page, and agree with offer.html §12 / §4.

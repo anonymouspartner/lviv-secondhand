@@ -152,7 +152,9 @@ jobs:
         run: |
           API="https://api.telegram.org/bot$BOT_TOKEN"
 
-          ME=$(curl -s "$API/getMe")
+          # tg-curl.sh retries dropped connections; its header explains why the
+          # post below is retried more cautiously than these lookups.
+          ME=$(scripts/tg-curl.sh read "$API/getMe")
           if [ "$(echo "$ME" | jq -r '.ok // false')" != "true" ]; then
             echo "::error::Telegram rejected BOT_TOKEN: $(echo "$ME" | jq -c '{error_code, description}' 2>/dev/null || echo "$ME")"
             exit 1
@@ -160,7 +162,7 @@ jobs:
           BOT_ID=$(echo "$ME" | jq -r '.result.id')
           echo "Token valid — bot @$(echo "$ME" | jq -r '.result.username')."
 
-          CHAT=$(curl -sG "$API/getChat" --data-urlencode "chat_id=$CHANNEL")
+          CHAT=$(scripts/tg-curl.sh read -G "$API/getChat" --data-urlencode "chat_id=$CHANNEL")
           if [ "$(echo "$CHAT" | jq -r '.ok // false')" != "true" ]; then
             echo "::error::Cannot resolve channel '$CHANNEL': $(echo "$CHAT" | jq -c '{error_code, description}' 2>/dev/null || echo "$CHAT")"
             echo "::error::A public channel is addressed as @handle; a private one by its -100… id. The bot must already be a member. See docs/TELEGRAM_CHANNEL.md."
@@ -171,7 +173,7 @@ jobs:
           echo "Channel resolved: ${TITLE:-$CHANNEL}${USERNAME:+ (@$USERNAME)}"
           echo "CHANNEL_USERNAME=$USERNAME" >> "$GITHUB_ENV"
 
-          MEMBER=$(curl -sG "$API/getChatMember" --data-urlencode "chat_id=$CHANNEL" --data-urlencode "user_id=$BOT_ID")
+          MEMBER=$(scripts/tg-curl.sh read -G "$API/getChatMember" --data-urlencode "chat_id=$CHANNEL" --data-urlencode "user_id=$BOT_ID")
           STATUS=$(echo "$MEMBER" | jq -r '.result.status // empty')
           CAN_POST=$(echo "$MEMBER" | jq -r '.result.can_post_messages // false')
           if [ "$STATUS" != "administrator" ] && [ "$STATUS" != "creator" ]; then
@@ -223,7 +225,7 @@ jobs:
           LEN=$(jq -rn --arg c "$CAPTION" '$c | length')
 
           send() {
-            curl -s -X POST "$API/$1" -H 'Content-Type: application/json' -d "$2"
+            scripts/tg-curl.sh send -X POST "$API/$1" -H 'Content-Type: application/json' -d "$2"
           }
           check() {
             if [ "$(echo "$1" | jq -r '.ok // false')" != "true" ]; then
